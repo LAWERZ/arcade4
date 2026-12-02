@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://*.workers.dev; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#07051a">
 <title>Arcade4</title>
@@ -38,6 +38,9 @@
           <button id="btn-join" class="alt">Rejoindre</button>
         </div>
         <p id="home-status" class="hint status"></p>
+        <button id="btn-cancel" class="ghost small wide hidden">Annuler</button>
+        <div id="net-result"></div>
+        <button id="btn-net" class="ghost small wide">Tester ma connexion</button>
         <p class="hint">Connexion pair-à-pair : l'hôte fait tourner la partie, prends le PC le plus stable.</p>
       </div>
     </div>
@@ -51,6 +54,7 @@
         <button id="btn-copy" class="ghost small wide">Copier le lien d'invitation</button>
         <div class="label">Joueurs</div>
         <ul id="players" class="players"></ul>
+        <p id="net-warn" class="net-warn hidden"></p>
       </div>
       <div class="card">
         <div class="label">Choix du jeu</div>

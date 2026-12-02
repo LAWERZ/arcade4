@@ -1,4 +1,5 @@
 import { loop } from './loop.js';
+import { TURN_ENDPOINT } from './config.js';
 
 const PREFIX = 'arcade4-v1-';
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -12,6 +13,9 @@ const RATE = 90;
 const PING_MS = 2000;
 const CLIENT_TIMEOUT = 12000;
 const HOST_TIMEOUT = 9000;
+const JOIN_TIMEOUT = 20000;
+const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+const ICE_URL_RE = /^(stun|turns?):[a-z0-9.-]{1,253}(:\d{1,5})?(\?transport=(udp|tcp))?$/i;
 
 export function genCode(n = 5) {
   const a = new Uint32Array(n);
@@ -32,8 +36,73 @@ function parse(data, max) {
   } catch { return null; }
 }
 
-function makePeer(id) {
-  return new window.Peer(id, { debug: 0 });
+function validIce(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const s of list.slice(0, 8)) {
+    if (!s || typeof s !== 'object') continue;
+    const urls = (Array.isArray(s.urls) ? s.urls : [s.urls]).filter(u => typeof u === 'string' && ICE_URL_RE.test(u)).slice(0, 12);
+    if (!urls.length) continue;
+    const o = { urls };
+    if (typeof s.username === 'string' && typeof s.credential === 'string' && s.username.length < 1024 && s.credential.length < 1024) { o.username = s.username; o.credential = s.credential; }
+    out.push(o);
+  }
+  return out;
+}
+
+let iceCache = null;
+export async function getIce() {
+  if (iceCache && iceCache.exp > Date.now()) return iceCache.v;
+  const v = { servers: STUN, relay: false, note: '' };
+  if (!TURN_ENDPOINT) v.note = 'Aucun relais TURN configuré.';
+  else {
+    try {
+      const r = await fetch(TURN_ENDPOINT, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(String(r.status));
+      const ice = validIce((await r.json()).iceServers);
+      if (!ice.some(s => s.username && s.urls.some(u => u.startsWith('turn')))) throw new Error('vide');
+      v.servers = [...ice, ...STUN];
+      v.relay = true;
+    } catch {
+      v.note = 'Relais TURN injoignable.';
+    }
+  }
+  iceCache = { v, exp: Date.now() + (v.relay ? 30 * 60 * 1000 : 15 * 1000) };
+  return v;
+}
+
+function makePeer(id, ice) {
+  return new window.Peer(id, { debug: 0, config: { iceServers: ice.servers } });
+}
+
+export async function linkType(pc) {
+  if (!pc || !pc.getStats) return null;
+  try {
+    const st = await pc.getStats();
+    let pair = null;
+    st.forEach(x => { if (x.type === 'transport' && x.selectedCandidatePairId) pair = st.get(x.selectedCandidatePairId); });
+    if (!pair) st.forEach(x => { if (!pair && x.type === 'candidate-pair' && x.state === 'succeeded' && (x.selected || x.nominated)) pair = x; });
+    if (!pair) return null;
+    const t = [st.get(pair.localCandidateId), st.get(pair.remoteCandidateId)].map(c => c && c.candidateType);
+    if (t.includes('relay')) return 'relay';
+    if (t.includes('srflx') || t.includes('prflx')) return 'nat';
+    return 'direct';
+  } catch { return null; }
+}
+
+export async function probeNetwork(ms = 7000) {
+  const ice = await getIce();
+  const pc = new RTCPeerConnection({ iceServers: ice.servers });
+  const seen = new Set();
+  pc.onicecandidate = e => { const m = e.candidate && / typ (host|srflx|relay)/.exec(e.candidate.candidate); if (m) seen.add(m[1]); };
+  pc.createDataChannel('probe');
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(res => {
+    const t = setTimeout(res, ms);
+    pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } };
+  });
+  pc.close();
+  return { host: seen.has('host'), nat: seen.has('srflx'), relay: seen.has('relay'), relayConfigured: ice.relay, note: ice.note };
 }
 
 function peerErr(e) {
@@ -58,11 +127,12 @@ export class HostRoom {
   }
 
   async open() {
+    this.ice = await getIce();
     for (let i = 0; i < 4; i++) {
       const code = genCode();
       try {
         this.peer = await new Promise((res, rej) => {
-          const p = makePeer(PREFIX + code);
+          const p = makePeer(PREFIX + code, this.ice);
           p.once('open', () => res(p));
           p.once('error', e => { p.destroy(); rej(e); });
         });
@@ -85,8 +155,9 @@ export class HostRoom {
       if (!p.conn) continue;
       if (now - p.seen > CLIENT_TIMEOUT) { p.conn.close(); continue; }
       this._raw(p.conn, { t: 'ping', ts: Math.round(now) });
+      linkType(p.conn.peerConnection).then(l => { if (l) p.link = l; });
     }
-    this.broadcast({ t: 'lat', l: this.players.map(p => [p.id, p.rtt]) });
+    this.broadcast({ t: 'lat', l: this.players.map(p => [p.id, p.rtt, p.link || null]) });
   }
 
   _freeSlot() {
@@ -179,24 +250,66 @@ export class ClientRoom {
     this.isHost = false;
     this.name = name;
     this.myId = -1;
+    this.link = null;
     this.onServerMsg = () => {};
     this.onFatal = () => {};
+    this.onStage = () => {};
   }
 
-  join(code) {
+  cancel() {
+    if (this.myId < 0 && this._fail) this._fail('Annulé.');
+    this.close();
+  }
+
+  async join(code) {
+    if (!CODE_RE.test(code)) throw new Error('Code invalide.');
+    this.onStage('Préparation du réseau...');
+    const ice = await getIce();
+    this.ice = ice;
     return new Promise((res, rej) => {
-      if (!CODE_RE.test(code)) return rej(new Error('Code invalide.'));
-      const peer = makePeer();
+      if (this.dead) return rej(new Error('Annulé.'));
+      const peer = makePeer(undefined, ice);
       this.peer = peer;
       let done = false;
+      const cands = new Set();
       const fatal = msg => { if (this.dead) return; this.close(); this.onFatal(msg); };
-      const fail = msg => { if (!done) { done = true; this.dead = true; peer.destroy(); rej(new Error(msg)); } else fatal(msg); };
-      const to = setTimeout(() => fail('Délai dépassé. Hôte injoignable (NAT/WARP ?).'), 15000);
+      const fail = msg => { if (!done) { done = true; clearTimeout(to); this.dead = true; peer.destroy(); rej(new Error(msg)); } else fatal(msg); };
+      this._fail = fail;
+      const iceFail = () => {
+        const seen = [...cands].join(', ') || 'aucun';
+        const why = ice.relay
+          ? 'Liaison impossible, même via le relais. Réessaie, ou coupe WARP le temps de la partie.'
+          : `Liaison pair-à-pair impossible (WARP, pare-feu ou Wi-Fi qui isole les appareils). ${ice.note} Voir le README.`;
+        fail(`${why} [candidats : ${seen}]`);
+      };
+      let brokerOk = false;
+      const answered = () => { const pc = this.conn && this.conn.peerConnection; return !!(pc && pc.remoteDescription); };
+      const to = setTimeout(() => {
+        if (answered() || cands.size) iceFail();
+        else if (brokerOk) fail("L'hôte ne répond pas : room fermée ou onglet de l'hôte en veille.");
+        else fail('Serveur de mise en relation injoignable (réseau ou pare-feu).');
+      }, JOIN_TIMEOUT);
+      this.onStage('Connexion au serveur de mise en relation...');
       peer.on('error', e => fail(peerErr(e)));
       peer.on('open', () => {
+        brokerOk = true;
+        this.onStage('Recherche de la room...');
         const conn = peer.connect(PREFIX + code, { serialization: 'raw', reliable: true });
         this.conn = conn;
-        conn.on('open', () => conn.send(JSON.stringify({ t: 'hello', name: this.name })));
+        const watch = () => {
+          const pc = conn.peerConnection;
+          if (!pc) return setTimeout(watch, 100);
+          pc.addEventListener('icecandidate', e => { const m = e.candidate && / typ (host|srflx|relay)/.exec(e.candidate.candidate); if (m) cands.add(m[1]); });
+          pc.addEventListener('signalingstatechange', () => { if (!done && pc.remoteDescription) this.onStage("Room trouvée, liaison avec l'hôte..."); });
+          pc.addEventListener('iceconnectionstatechange', () => {
+            const st = pc.iceConnectionState;
+            if (done) return;
+            if (st === 'checking') this.onStage(ice.relay ? 'Liaison avec l\'hôte (relais dispo)...' : 'Liaison avec l\'hôte...');
+            else if (st === 'failed') iceFail();
+          });
+        };
+        watch();
+        conn.on('open', () => { this.onStage('Connecté, entrée dans la room...'); conn.send(JSON.stringify({ t: 'hello', name: this.name })); });
         conn.on('data', raw => {
           const m = parse(raw, MAX_OUT);
           if (!m) return;
@@ -205,14 +318,15 @@ export class ClientRoom {
             if (m.t === 'welcome' && Number.isInteger(m.id)) {
               done = true; clearTimeout(to); this.myId = m.id;
               this.stopDog = loop(1000, () => { if (performance.now() - this.lastMsg > HOST_TIMEOUT) fatal("Connexion à l'hôte perdue."); });
+              setTimeout(() => linkType(conn.peerConnection).then(l => { this.link = l; }), 1500);
               res();
-            } else if (m.t === 'reject') { clearTimeout(to); fail(cleanText(m.reason, 80) || 'Refusé.'); }
+            } else if (m.t === 'reject') fail(cleanText(m.reason, 80) || 'Refusé.');
             return;
           }
           if (m.t === 'ping') { if (Number.isFinite(m.ts)) conn.send(JSON.stringify({ t: 'pong', ts: m.ts })); return; }
           this.onServerMsg(m);
         });
-        conn.on('close', () => { clearTimeout(to); if (done) fatal("L'hôte a quitté."); else fail('Connexion fermée.'); });
+        conn.on('close', () => { if (done) fatal("L'hôte a quitté."); else if (answered() || cands.size) iceFail(); else fail('Connexion fermée.'); });
       });
     });
   }

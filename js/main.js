@@ -1,4 +1,4 @@
-import { HostRoom, ClientRoom, CODE_RE, cleanText, MAX_PLAYERS } from './net.js';
+import { HostRoom, ClientRoom, CODE_RE, cleanText, MAX_PLAYERS, probeNetwork } from './net.js';
 import { el, avatar } from './ui.js';
 import { thumb } from './thumbs.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './sfx.js';
@@ -14,6 +14,9 @@ let lobby = { players: [], game: GAMES[0].id };
 let server = null;
 let client = null;
 let lat = new Map();
+let joining = null;
+let creating = false;
+const LINK = { direct: 'direct', nat: 'via NAT', relay: 'via relais' };
 let screen = 'home';
 let gameName = '';
 
@@ -40,7 +43,9 @@ function renderBar() {
   const parts = [];
   if (room && room.code) parts.push(room.code);
   if (screen === 'game' && gameName) parts.push(gameName);
-  if (room && !room.isHost && lat.has(room.myId)) parts.push(`ping ${lat.get(room.myId)} ms`);
+  const me = room && !room.isHost ? lat.get(room.myId) : null;
+  if (me && me.rtt != null) parts.push(`ping ${me.rtt} ms`);
+  if (me && me.link) parts.push(LINK[me.link]);
   if (room && room.isHost) parts.push('hôte');
   $('bar-info').textContent = parts.join('  ·  ');
   $('btn-mute').textContent = isMuted() ? 'Son : off' : 'Son : on';
@@ -53,18 +58,22 @@ function getName() {
   return n;
 }
 
-function busy(b, label) {
-  for (const id of ['btn-create', 'btn-join']) $(id).disabled = b;
+function busy(b, label, cancellable = false) {
+  for (const id of ['btn-create', 'btn-join', 'btn-net']) $(id).disabled = b;
   $('home-status').textContent = b ? label : '';
+  $('btn-cancel').classList.toggle('hidden', !(b && cancellable));
 }
 
 async function create() {
+  if (room || joining || creating) return;
   const name = getName(); if (!name) return;
-  busy(true, 'Création de la room...');
+  creating = true;
+  busy(true, 'Préparation du réseau...');
   const h = new HostRoom(name);
   try {
     await h.open();
-  } catch (e) { busy(false); return toast(e.message); }
+  } catch (e) { creating = false; busy(false); return toast(e.message); }
+  creating = false;
   busy(false);
   room = h;
   h.onServerMsg = onServer;
@@ -78,22 +87,57 @@ async function create() {
 }
 
 async function join() {
+  if (room || joining || creating) return;
   const name = getName(); if (!name) return;
   const code = $('code').value.trim().toUpperCase();
   if (!CODE_RE.test(code)) { $('code').focus(); return toast('Code invalide (5 caractères).'); }
-  busy(true, 'Connexion à l\'hôte...');
+  busy(true, 'Préparation du réseau...', true);
+  $('net-result').replaceChildren();
   const c = new ClientRoom(name);
+  joining = c;
   c.onServerMsg = onServer;
   c.onFatal = msg => { toast(msg); leave(); };
+  c.onStage = t => { if (joining === c) $('home-status').textContent = t; };
   try {
     await c.join(code);
-  } catch (e) { busy(false); return toast(e.message); }
+  } catch (e) {
+    if (joining !== c) return;
+    joining = null;
+    busy(false);
+    if (e.message !== 'Annulé.') showJoinError(e.message);
+    return;
+  }
+  if (joining !== c) { c.close(); return; }
+  joining = null;
   busy(false);
   room = c;
   room.code = code;
   history.replaceState(null, '', '#' + code);
   renderLobby();
   show('lobby');
+}
+
+function showJoinError(msg) {
+  const m = /^(.*?)(?: \[candidats : (.*)\])?$/.exec(msg);
+  toast(m[1]);
+  $('net-result').replaceChildren(el('div', { class: 'net-err' },
+    el('b', { text: 'Connexion échouée' }), el('span', { text: m[1] }),
+    m[2] ? el('span', { class: 'hint', text: `Chemins réseau trouvés de ton côté : ${m[2]}` }) : null,
+    el('button', { class: 'ghost small', text: 'Réessayer', onclick: join })));
+}
+
+async function testNet() {
+  busy(true, 'Test du réseau...');
+  const box = $('net-result');
+  box.replaceChildren();
+  let r;
+  try { r = await probeNetwork(); } catch { busy(false); return toast('Test impossible : WebRTC bloqué par le navigateur ?'); }
+  busy(false);
+  const row = (ok, label, detail) => el('div', { class: 'net-row ' + (ok ? 'ok' : 'ko') }, el('i'), el('span', { text: label }), el('span', { class: 'hint', text: detail }));
+  box.replaceChildren(el('div', { class: 'net-box' },
+    row(r.host, 'Réseau local', r.host ? 'connexion directe possible sur le même réseau' : 'aucune interface locale'),
+    row(r.nat, 'Adresse publique (STUN)', r.nat ? 'traversée de NAT possible' : 'UDP bloqué ou STUN injoignable'),
+    row(r.relay, 'Relais TURN', r.relay ? 'opérationnel : passe avec WARP' : (r.relayConfigured ? 'configuré mais injoignable depuis ce réseau' : 'non configuré (voir README)'))));
 }
 
 function leave() {
@@ -172,7 +216,8 @@ function onServer(m) {
     else { renderLobby(); show('lobby'); }
   } else if (m.t === 'lat') {
     if (!Array.isArray(m.l)) return;
-    lat = new Map(m.l.filter(x => Array.isArray(x) && Number.isInteger(x[0]) && (x[1] === null || Number.isFinite(x[1]))).map(x => [x[0], x[1]]));
+    lat = new Map(m.l.filter(x => Array.isArray(x) && Number.isInteger(x[0]) && (x[1] === null || Number.isFinite(x[1])))
+      .map(x => [x[0], { rtt: x[1], link: Object.hasOwn(LINK, x[2]) ? x[2] : null }]));
     if (screen === 'lobby') renderPlayers();
     renderBar();
   } else if (m.t === 'start') {
@@ -206,10 +251,10 @@ function onServer(m) {
 function pingTag(id) {
   if (room.isHost && id === 0) return null;
   if (!room.isHost && id === 0) return el('span', { class: 'tag host', text: 'hôte' });
-  const v = lat.get(id);
+  const e = lat.get(id), v = e && e.rtt;
   if (v == null) return el('span', { class: 'ping', text: '...' });
   const cls = v < 60 ? 'good' : v < 150 ? 'mid' : 'bad';
-  return el('span', { class: 'ping ' + cls, text: `${v} ms` });
+  return el('span', { class: 'ping ' + cls, text: `${v} ms` + (e.link ? ` · ${LINK[e.link]}` : '') });
 }
 
 function renderPlayers() {
@@ -235,6 +280,9 @@ function renderLobby() {
   const rc = $('room-code');
   if (rc.dataset.code !== room.code) { rc.dataset.code = room.code || ''; rc.replaceChildren(...[...(room.code || '')].map(ch => el('span', { text: ch }))); }
   renderPlayers();
+  const warn = room.isHost && room.ice && !room.ice.relay;
+  $('net-warn').classList.toggle('hidden', !warn);
+  if (warn) $('net-warn').textContent = `${room.ice.note} Les joueurs sous WARP ou sur un Wi-Fi qui isole les appareils risquent de ne pas pouvoir rejoindre.`;
   $('games').replaceChildren(...GAMES.map(g => el('div', {
     class: 'game-card' + (g.id === lobby.game ? ' sel' : '') + (room.isHost ? ' pick' : ''),
     tabindex: room.isHost ? '0' : null,
@@ -271,6 +319,8 @@ function confirmClick(btn, label, fn) {
 
 $('btn-create').onclick = create;
 $('btn-join').onclick = join;
+$('btn-cancel').onclick = () => { const j = joining; joining = null; if (j) j.cancel(); busy(false); };
+$('btn-net').onclick = testNet;
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') (CODE_RE.test($('code').value.trim().toUpperCase()) ? join : create)(); });
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
 $('code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });

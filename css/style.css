@@ -286,3 +286,17 @@ canvas { display: block; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .bg-grid { animation: none; }
 }
+
+.net-err, .net-box { margin-top: .9em; padding: .8em .9em; border-radius: 12px; display: grid; gap: .45em; font-size: .92em; }
+.net-err { background: rgba(255, 43, 214, .07); box-shadow: 0 0 0 1px rgba(255, 43, 214, .5) inset; }
+.net-err b { color: var(--pink); font-family: var(--display); font-size: .78em; letter-spacing: .15em; text-transform: uppercase; }
+.net-err .hint { margin: 0; font-size: .85em; word-break: break-word; }
+.net-err button { justify-self: start; margin-top: .2em; }
+.net-box { background: rgba(255, 255, 255, .03); box-shadow: 0 0 0 1px var(--line) inset; }
+.net-row { display: grid; grid-template-columns: 12px 1fr; column-gap: .6em; align-items: center; }
+.net-row i { width: 10px; height: 10px; border-radius: 50%; }
+.net-row.ok i { background: var(--grn); box-shadow: 0 0 8px var(--grn); }
+.net-row.ko i { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.net-row span:first-of-type { font-weight: 700; }
+.net-row .hint { grid-column: 2; margin: 0; font-size: .82em; }
+.net-warn { margin: .8em 0 0; padding: .6em .8em; border-radius: 10px; font-size: .85em; color: var(--yel); background: rgba(255, 230, 0, .06); box-shadow: 0 0 0 1px rgba(255, 230, 0, .35) inset; }

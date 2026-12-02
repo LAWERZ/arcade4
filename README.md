@@ -43,6 +43,29 @@ Faux Mot : le mot est masqué par défaut, clic pour l'afficher. L'onglet cligno
 - Si un joueur sous WARP ne peut pas rejoindre ("Délai dépassé") : PeerJS bascule normalement sur son relais TURN public. Si ça bloque encore, couper WARP le temps de la partie, ou activer l'accès LAN dans WARP.
 - Un réseau d'entreprise/école qui bloque WebRTC empêchera le jeu.
 
+## Relais TURN (indispensable avec WARP)
+
+Les relais publics de PeerJS sont hors service (DNS mort). Sans relais, un joueur dont la liaison directe échoue (WARP, pare-feu, Wi-Fi qui isole les appareils) reste bloqué. Le bouton "Tester ma connexion" de l'accueil montre ce qui passe.
+
+Solution : relais TURN Cloudflare (1000 Go/mois gratuits) + petit Worker qui distribue des identifiants temporaires (6 h). La clé reste côté Worker, jamais dans le site.
+
+1. Tableau de bord Cloudflare > Realtime > TURN Server > Create : noter le **Key ID** et l'**API token** (affiché une seule fois).
+2. Déployer le Worker :
+   ```bash
+   cd worker
+   npx wrangler@4 login
+   npx wrangler@4 secret put TURN_KEY_ID
+   npx wrangler@4 secret put TURN_KEY_API_TOKEN
+   npx wrangler@4 deploy
+   ```
+3. Mettre l'URL affichée + `/ice` dans `js/config.js` :
+   ```js
+   export const TURN_ENDPOINT = 'https://arcade4-turn.<ton-sous-domaine>.workers.dev/ice';
+   ```
+4. `git push`. "Tester ma connexion" doit passer "Relais TURN" au vert.
+
+Worker : n'accepte que `GET /ice` depuis les origines de `ALLOWED_ORIGINS` (`worker/wrangler.toml`, ajouter le domaine Cloudflare Pages si utilisé), 10 requêtes/min par IP, erreurs génériques. Limite connue : l'origine est vérifiable seulement côté navigateur, un script peut l'usurper ; le débit limité et la durée de 6 h bornent l'abus. Domaine perso pour le Worker : l'ajouter aussi au `connect-src` de `index.html`.
+
 ## Test local
 
 ```bash
