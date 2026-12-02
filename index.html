@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#07051a">
+<title>Arcade4</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/orbitron-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/rajdhani-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><div class="bg-stars"></div><div class="bg-glow"></div><div class="bg-grid"></div></div>
+
+<header class="bar">
+  <span class="logo">ARCADE<b>4</b></span>
+  <span id="bar-info"></span>
+  <span class="grow"></span>
+  <button id="btn-mute" class="ghost small" title="Couper le son (M)">Son : on</button>
+  <button id="btn-lobby" class="ghost small hidden">Lobby</button>
+  <button id="btn-quit" class="ghost small hidden">Quitter</button>
+</header>
+
+<main>
+  <section id="home" class="screen">
+    <div class="hero">
+      <h1 class="title">ARCADE<b>4</b></h1>
+      <p class="tagline">3 jeux <i></i> 4 joueurs <i></i> zéro install</p>
+      <div class="card narrow">
+        <label>Pseudo <input id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Ton nom de joueur"></label>
+        <button id="btn-create" class="big">Créer une room</button>
+        <div class="sep"><span>ou rejoindre</span></div>
+        <div class="row">
+          <input id="code" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" class="code-in">
+          <button id="btn-join" class="alt">Rejoindre</button>
+        </div>
+        <p id="home-status" class="hint status"></p>
+        <p class="hint">Connexion pair-à-pair : l'hôte fait tourner la partie, prends le PC le plus stable.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen hidden">
+    <div class="lobby-grid">
+      <div class="card">
+        <div class="label">Code room</div>
+        <div id="room-code" class="room-code"></div>
+        <button id="btn-copy" class="ghost small wide">Copier le lien d'invitation</button>
+        <div class="label">Joueurs</div>
+        <ul id="players" class="players"></ul>
+      </div>
+      <div class="card">
+        <div class="label">Choix du jeu</div>
+        <div id="games" class="games"></div>
+        <div id="opts" class="hidden">
+          <label>Paires perso, une par ligne : <code>mot civil / mot imposteur</code>
+            <textarea id="pairs" rows="4" maxlength="8000" spellcheck="false" placeholder="pizza / quiche"></textarea>
+          </label>
+          <label class="check"><input type="checkbox" id="pairs-only"> Seulement mes paires</label>
+        </div>
+        <button id="btn-start" class="big hidden">Lancer</button>
+        <p id="wait" class="hint wait hidden"><span class="dots"><i></i><i></i><i></i></span> L'hôte choisit le jeu et lance la partie</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="game" class="screen hidden"><div id="stage"></div></section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

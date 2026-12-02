@@ -1,0 +1,62 @@
+# Arcade4
+
+3 jeux multi navigateur, 1 à 4 joueurs, sans serveur. Site statique + WebRTC pair-à-pair (PeerJS).
+
+| Jeu | Joueurs | Principe |
+|---|---|---|
+| Neon Lines | 1-4 | Motos lumineuses, dernier survivant marque. Bonus B (boost), G (fantôme), X (bombe). |
+| Bumper Arena | 1-4 | Auto-tamponneuses, arène qui rétrécit, dash pour éjecter. |
+| Faux Mot | 3-4 | Bluff : un imposteur a un mot différent. Indices, vote, chance de vol. Paires perso possibles. |
+
+Premier à 5 pour Neon et Bumper.
+
+## Déployer sur GitHub Pages
+
+```bash
+cd arcade4
+git init && git add . && git commit -m "Arcade4"
+git branch -M main
+git remote add origin git@github.com:<toi>/arcade4.git
+git push -u origin main
+```
+
+Puis sur GitHub : Settings > Pages > Source "Deploy from a branch" > `main` / `/ (root)`.
+URL : `https://<toi>.github.io/arcade4/`
+
+## Jouer
+
+1. L'hôte ouvre le site, met un pseudo, "Créer une room".
+2. Il envoie le lien (bouton "Copier le lien") ou le code à 5 caractères.
+3. Les autres rejoignent. L'hôte choisit le jeu et lance.
+
+L'hôte fait tourner la simulation : prendre comme hôte le PC le plus stable. Son onglet peut passer en arrière-plan sans ralentir la partie.
+
+Contrôles : flèches ou ZQSD (AZERTY reconnu). Bumper : Espace = dash. Mobile : swipe (Neon), joystick à gauche + tap à droite (Bumper).
+
+Son : bouton en haut ou touche M. Le ping de chaque joueur s'affiche dans le lobby (vert < 60 ms, jaune < 150 ms, rouge au-delà).
+Faux Mot : le mot est masqué par défaut, clic pour l'afficher. L'onglet clignote quand c'est ton tour.
+
+## Réseau / WARP
+
+- Signalisation via le broker public PeerJS (`0.peerjs.com`), puis trafic direct entre navigateurs.
+- Sur le même LAN, la connexion passe en général directement.
+- Si un joueur sous WARP ne peut pas rejoindre ("Délai dépassé") : PeerJS bascule normalement sur son relais TURN public. Si ça bloque encore, couper WARP le temps de la partie, ou activer l'accès LAN dans WARP.
+- Un réseau d'entreprise/école qui bloque WebRTC empêchera le jeu.
+
+## Test local
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Ouvrir `http://localhost:8000` dans plusieurs onglets.
+
+## Sécurité
+
+- Horloge de jeu dans un Web Worker : la partie ne ralentit pas si l'onglet de l'hôte passe en arrière-plan.
+- Ping toutes les 2 s : un client muet depuis 12 s est éjecté, un hôte muet depuis 9 s déclenche "Connexion perdue" côté clients.
+- L'hôte est autoritaire : chaque entrée client est validée (types, bornes, tour de jeu, rôle). Limite 90 msg/s et 1 Ko par message client.
+- Textes joueurs (pseudo, indices) nettoyés et affichés via `textContent`, jamais en HTML.
+- CSP stricte, PeerJS 1.5.5 et polices Orbitron / Rajdhani (licence OFL, dossier `fonts/`) vendorisés : aucun CDN. Codes room via `crypto.getRandomValues`.
+- Limite connue : l'hôte peut tricher (il voit tout l'état dans la console, y compris l'imposteur de Faux Mot). Normal sans serveur tiers.
+- Limite connue : quiconque connaît le code peut rejoindre tant que la room n'est pas pleine ou en partie.
