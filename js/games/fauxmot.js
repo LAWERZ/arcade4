@@ -1,6 +1,6 @@
 import { el, scoreboard, shuffle, randInt, avatar, celebrate } from '../ui.js';
 import { cleanText } from '../net.js';
-import { PAIRS } from '../words.js';
+import { CATS } from '../words.js';
 import { loop } from '../loop.js';
 import { sfx } from '../sfx.js';
 
@@ -9,6 +9,60 @@ const CLUE_ROUNDS = 2, T_REVEAL = 25, T_CLUE = 40, T_VOTE = 60, T_GUESS = 30, CL
 export function norm(s) {
   return String(s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]/g, '');
 }
+
+const OFFS = [];
+let BANK_N = 0;
+for (const c of CATS) { OFFS.push(BANK_N); BANK_N += c.length * (c.length - 1) / 2; }
+export const BANK_SIZE = BANK_N;
+
+function pairAt(idx) {
+  let lo = 0, hi = CATS.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (OFFS[m] <= idx) lo = m; else hi = m - 1; }
+  const c = CATS[lo], n = c.length;
+  let k = idx - OFFS[lo], i = 0;
+  while (k >= n - 1 - i) { k -= n - 1 - i; i++; }
+  return [c[i], c[i + 1 + k]];
+}
+
+function mulberry32(a) {
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const BANK_KEY = 'arcade4-fm-bank';
+let memBank = null, perm = null, permSeed = -1;
+function freshSeed() { const r = new Uint32Array(1); crypto.getRandomValues(r); return r[0]; }
+function loadBank() {
+  let st = memBank;
+  try { st = JSON.parse(localStorage.getItem(BANK_KEY) || 'null') || memBank; } catch {}
+  const ok = st && typeof st === 'object' && Number.isInteger(st.seed) && st.seed >= 0 && st.seed <= 0xffffffff
+    && Number.isInteger(st.pos) && st.pos >= 0 && st.pos < BANK_N && st.n === BANK_N;
+  return ok ? { seed: st.seed, pos: st.pos, n: BANK_N } : { seed: freshSeed(), pos: 0, n: BANK_N };
+}
+function saveBank(st) {
+  memBank = st;
+  try { localStorage.setItem(BANK_KEY, JSON.stringify(st)); } catch {}
+}
+export function bankNext() {
+  const st = loadBank();
+  if (!perm || permSeed !== st.seed) {
+    perm = new Uint32Array(BANK_N);
+    for (let i = 0; i < BANK_N; i++) perm[i] = i;
+    const rnd = mulberry32(st.seed);
+    for (let i = BANK_N - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+    permSeed = st.seed;
+  }
+  const pair = pairAt(perm[st.pos]);
+  st.pos++;
+  if (st.pos >= BANK_N) { st.seed = freshSeed(); st.pos = 0; }
+  saveBank(st);
+  return pair;
+}
+export function bankRemaining() { return BANK_N - loadBank().pos; }
 
 function parsePairs(txt) {
   const out = [];
@@ -26,16 +80,16 @@ function server(api, opts) {
   const all = api.players;
   const scores = Object.fromEntries(all.map(p => [p.id, 0]));
   const custom = parsePairs(opts && opts.pairs);
-  const pool = opts && opts.only && custom.length ? custom : [...custom, ...PAIRS];
-  let bag = [], game = 0;
+  const only = !!(opts && opts.only && custom.length);
+  let bag = shuffle(custom.map((_, i) => i)), game = 0;
   let order = [], imp = -1, civW = '', impW = '', ph, turn, round, clues, ready, votes, deadline, res;
   const gone = new Set();
 
   function nextPair() {
-    if (!bag.length) bag = shuffle(pool.map((_, i) => i));
-    const p = pool[bag.pop()];
-    if (p[2] || randInt(2) === 0) return [p[0], p[1]];
-    return [p[1], p[0]];
+    if (!bag.length && only) bag = shuffle(custom.map((_, i) => i));
+    if (bag.length) { const p = custom[bag.pop()]; return [p[0], p[1]]; }
+    const [a, b] = bankNext();
+    return randInt(2) ? [a, b] : [b, a];
   }
 
   function newRound() {

@@ -4,7 +4,7 @@ import { thumb } from './thumbs.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './sfx.js';
 import neon from './games/neon.js';
 import bumper from './games/bumper.js';
-import fauxmot from './games/fauxmot.js';
+import fauxmot, { BANK_SIZE, bankRemaining } from './games/fauxmot.js';
 
 const GAMES = [neon, bumper, fauxmot];
 const $ = id => document.getElementById(id);
@@ -293,6 +293,7 @@ function renderLobby() {
      el('p', { text: g.desc }),
      g.id === lobby.game ? el('p', { class: 'ctrl', text: g.controls }) : null))));
   $('opts').classList.toggle('hidden', !(room.isHost && lobby.game === 'fauxmot'));
+  if (room.isHost && lobby.game === 'fauxmot') $('bank-info').textContent = `Banque : ${BANK_SIZE.toLocaleString('fr-FR')} paires de mots, ${bankRemaining().toLocaleString('fr-FR')} jamais jouées sur cet appareil. Aucune ne revient avant d'avoir épuisé la banque.`;
   $('btn-start').classList.toggle('hidden', !room.isHost);
   $('wait').classList.toggle('hidden', room.isHost);
   const g = GAMES.find(x => x.id === lobby.game);
@@ -335,6 +336,35 @@ $('btn-copy').onclick = async () => {
 window.addEventListener('keydown', e => {
   if (e.code === 'KeyM' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) { setMuted(!isMuted()); renderBar(); }
 });
+let hud = null;
+function toggleHud() {
+  if (hud) { hud.stop(); hud.el.remove(); hud = null; return; }
+  const box = el('div', { class: 'perf' });
+  document.body.append(box);
+  let frames = 0, t0 = performance.now(), worst = 0, prev = t0, raf, alive = true;
+  const loop = now => {
+    if (!alive) return;
+    frames++; worst = Math.max(worst, now - prev); prev = now;
+    if (now - t0 >= 500) {
+      const fps = Math.round(frames * 1000 / (now - t0));
+      const me = room && !room.isHost ? lat.get(room.myId) : null;
+      const q = Math.round(parseFloat(document.body.dataset.q || '1') * 100);
+      const parts = [`${fps} FPS`, `pire ${Math.round(worst)} ms`];
+      if (room && room.isHost) parts.push('hôte'); else if (me && me.rtt != null) parts.push(`ping ${me.rtt} ms`);
+      if (me && me.link) parts.push(LINK[me.link]);
+      parts.push(`qualité ${q}%`);
+      box.textContent = parts.join('  ·  ');
+      box.classList.toggle('bad', fps < 45);
+      frames = 0; worst = 0; t0 = now;
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  hud = { el: box, stop: () => { alive = false; cancelAnimationFrame(raf); } };
+}
+window.addEventListener('keydown', e => { if (e.code === 'F3') { e.preventDefault(); toggleHud(); } });
+if (new URLSearchParams(location.search).has('debug')) toggleHud();
+
 const unlock = () => unlockAudio();
 window.addEventListener('pointerdown', unlock, { once: true });
 window.addEventListener('keydown', unlock, { once: true });

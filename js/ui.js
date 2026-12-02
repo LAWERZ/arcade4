@@ -60,15 +60,39 @@ export function endControls(api) {
     el('button', { class: 'ghost', text: 'Lobby', onclick: () => api.toLobby() }));
 }
 
-export function fitCanvas(cv, wrap, aspect) {
+export function fitCanvas(cv, wrap, aspect, scale = 1, maxW = 4096) {
   const r = wrap.getBoundingClientRect();
   let w = r.width - 16, h = r.height - 16;
   if (w / h > aspect) w = h * aspect; else h = w / aspect;
   w = Math.max(100, Math.floor(w)); h = Math.max(100, Math.floor(h));
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const k = Math.min(dpr * scale, maxW / w);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
-  cv.width = Math.floor(w * dpr); cv.height = Math.floor(h * dpr);
-  return { w, h, dpr };
+  cv.width = Math.max(64, Math.floor(w * k)); cv.height = Math.max(64, Math.floor(h * k));
+  return { w, h, k };
+}
+
+export class Quality {
+  constructor(onChange) { this.scale = 1; this.low = false; this.acc = 0; this.n = 0; this.good = 0; this.prev = 0; this.onChange = onChange; }
+  tick(now) {
+    const dt = this.prev ? now - this.prev : 0;
+    this.prev = now;
+    if (!dt || document.hidden || dt > 250) return;
+    this.acc += dt; this.n++;
+    if (this.n < 40) return;
+    const avg = this.acc / this.n;
+    this.acc = 0; this.n = 0;
+    this.fps = Math.round(1000 / avg);
+    if (avg > 21 && this.scale > .5) { this.set(Math.max(.5, this.scale * .82)); this.good = 0; }
+    else if (avg < 17.5 && this.scale < 1) { if (++this.good >= 4) { this.set(Math.min(1, this.scale * 1.15)); this.good = 0; } }
+    else this.good = 0;
+  }
+  set(v) {
+    this.scale = Math.round(v * 100) / 100;
+    this.low = this.scale < .72;
+    document.body.dataset.q = String(this.scale);
+    this.onChange();
+  }
 }
 
 export function shuffle(a) {

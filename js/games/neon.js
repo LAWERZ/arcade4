@@ -1,4 +1,4 @@
-import { el, scoreboard, podium, setOverlay, endControls, fitCanvas, randInt, Particles, Shake, frameDt, celebrate, pill, rgba, hexToRgb } from '../ui.js';
+import { el, scoreboard, podium, setOverlay, endControls, fitCanvas, randInt, Particles, Shake, frameDt, celebrate, pill, rgba, hexToRgb, Quality } from '../ui.js';
 import { loop, fixedStep } from '../loop.js';
 import { sfx } from '../sfx.js';
 
@@ -173,7 +173,7 @@ function drawIcon(ctx, k, r) {
   ctx.restore();
 }
 
-function drawPU(ctx, k, x, y, r, now, born = 0) {
+function drawPUVector(ctx, k, x, y, r, now, born = 0) {
   const col = PU_COL[k];
   const sp = Math.min(1, (now - born) / 350);
   const s = sp < 1 ? 1 - Math.pow(1 - sp, 3) * 1 + Math.sin(sp * Math.PI) * .25 : 1 + Math.sin(now / 220) * .06;
@@ -200,14 +200,53 @@ export function puIcon(k, size = 26) {
   c.width = c.height = size * dpr;
   const ctx = c.getContext('2d');
   ctx.scale(dpr, dpr);
-  drawPU(ctx, k, size / 2, size / 2, size * .3, 1000, 0);
+  drawPUVector(ctx, k, size / 2, size / 2, size * .3, 1000, 0);
   return c;
+}
+
+const puCache = new Map();
+function puSprites(k, r) {
+  const key = k + r;
+  if (puCache.has(key)) return puCache.get(key);
+  const n = Math.ceil(r * 5.2);
+  const hex = document.createElement('canvas'); hex.width = hex.height = n;
+  const h = hex.getContext('2d');
+  const col = PU_COL[k];
+  h.translate(n / 2, n / 2);
+  const halo = h.createRadialGradient(0, 0, r * .4, 0, 0, r * 2.4);
+  halo.addColorStop(0, rgba(col, .45)); halo.addColorStop(1, rgba(col, 0));
+  h.fillStyle = halo; h.beginPath(); h.arc(0, 0, r * 2.4, 0, Math.PI * 2); h.fill();
+  h.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; h.lineTo(Math.cos(a) * r, Math.sin(a) * r); } h.closePath();
+  const g = h.createLinearGradient(0, -r, 0, r);
+  g.addColorStop(0, rgba(col, .55)); g.addColorStop(1, rgba(col, .15));
+  h.fillStyle = g; h.fill();
+  h.shadowColor = col; h.shadowBlur = 16; h.strokeStyle = col; h.lineWidth = r * .14; h.stroke();
+  const icon = document.createElement('canvas'); icon.width = icon.height = n;
+  const ic = icon.getContext('2d');
+  ic.translate(n / 2, n / 2); ic.shadowBlur = 8; ic.shadowColor = col;
+  drawIcon(ic, k, r * .8);
+  const v = { hex, icon, n };
+  puCache.set(key, v);
+  return v;
+}
+
+function drawPU(ctx, k, x, y, r, now, born = 0) {
+  const sp = Math.min(1, (now - born) / 350);
+  const s = sp < 1 ? 1 - Math.pow(1 - sp, 3) + Math.sin(sp * Math.PI) * .25 : 1 + Math.sin(now / 220) * .06;
+  const { hex, icon, n } = puSprites(k, Math.round(r));
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.rotate(now / 1400);
+  ctx.drawImage(hex, -n / 2, -n / 2);
+  ctx.rotate(-now / 1400);
+  ctx.drawImage(icon, -n / 2, -n / 2);
+  ctx.restore();
 }
 
 function client(api) {
   const { players, myId } = api;
   const byId = Object.fromEntries(players.map(p => [p.id, p]));
-  const S = 10, CW = W * S, CH = H * S;
+  const S = 8, CW = W * S, CH = H * S;
   const grid = new Uint8Array(W * H);
   const heads = new Map();
   const dead = new Set();
@@ -222,11 +261,12 @@ function client(api) {
   const wrap = el('div', { class: 'cv-wrap' }, cv, ov);
   const side = el('div', { class: 'side' });
   api.root.replaceChildren(wrap, side);
-  const ctx = cv.getContext('2d');
+  const ctx = cv.getContext('2d', { alpha: false });
 
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const layer = mk(CW, CH), glowA = mk(CW / 2, CH / 2), glowB = mk(CW / 4, CH / 4), bg = mk(CW, CH);
-  const lctx = layer.getContext('2d'), gA = glowA.getContext('2d'), gB = glowB.getContext('2d');
+  const layer = mk(CW, CH), glowA = mk(CW / 2, CH / 2), glowB = mk(CW / 4, CH / 4), bg = mk(CW, CH), comp = mk(CW, CH);
+  const lctx = layer.getContext('2d'), gA = glowA.getContext('2d'), gB = glowB.getContext('2d'), cctx = comp.getContext('2d', { alpha: false });
+  cctx.lineCap = 'round';
 
   (function paintBg() {
     const b = bg.getContext('2d');
@@ -248,15 +288,38 @@ function client(api) {
     const v = b.createRadialGradient(CW / 2, CH / 2, CH * .35, CW / 2, CH / 2, CW * .62);
     v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
     b.fillStyle = v; b.fillRect(0, 0, CW, CH);
+    b.save();
+    b.shadowColor = '#00f0ff'; b.shadowBlur = 18; b.strokeStyle = 'rgba(0,240,255,.8)'; b.lineWidth = 3;
+    b.strokeRect(2, 2, CW - 4, CH - 4);
+    b.shadowColor = '#ff2bd6'; b.strokeStyle = '#ff2bd6'; b.lineWidth = 5;
+    const L = 30;
+    for (const [x, y, sx, sy] of [[3, 3, 1, 1], [CW - 3, 3, -1, 1], [3, CH - 3, 1, -1], [CW - 3, CH - 3, -1, -1]]) {
+      b.beginPath(); b.moveTo(x, y + sy * L); b.lineTo(x, y); b.lineTo(x + sx * L, y); b.stroke();
+    }
+    b.restore();
   })();
+
+  function rebuild(now) {
+    gA.clearRect(0, 0, glowA.width, glowA.height);
+    gA.filter = 'blur(4px)'; gA.drawImage(layer, 0, 0, glowA.width, glowA.height); gA.filter = 'none';
+    if (!quality.low) { gB.clearRect(0, 0, glowB.width, glowB.height); gB.filter = 'blur(6px)'; gB.drawImage(layer, 0, 0, glowB.width, glowB.height); gB.filter = 'none'; }
+    cctx.globalCompositeOperation = 'source-over'; cctx.globalAlpha = 1;
+    cctx.drawImage(bg, 0, 0);
+    cctx.globalCompositeOperation = 'lighter';
+    cctx.globalAlpha = .9; cctx.drawImage(glowA, 0, 0, CW, CH);
+    if (!quality.low) { cctx.globalAlpha = .8; cctx.drawImage(glowB, 0, 0, CW, CH); }
+    cctx.globalAlpha = 1; cctx.globalCompositeOperation = 'source-over';
+    cctx.drawImage(layer, 0, 0);
+    dirty = false; glowAt = now;
+  }
 
   const cc = (x, y) => [x * S + S / 2, y * S + S / 2];
   const own = (x, y, id) => grid[y * W + x] === id + 1;
 
   const prevSeg = new Map();
   function line(x0, y0, x1, y1, w, style) {
-    lctx.strokeStyle = style; lctx.lineWidth = w;
-    lctx.beginPath(); lctx.moveTo(...cc(x0, y0)); lctx.lineTo(...cc(x1, y1)); lctx.stroke();
+    const [ax, ay] = cc(x0, y0), [bx, by] = cc(x1, y1);
+    for (const c of [lctx, cctx]) { c.strokeStyle = style; c.lineWidth = w; c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke(); }
   }
   const dimCol = {};
   function dim(c) {
@@ -287,10 +350,21 @@ function client(api) {
     for (const d of dots) if (own(d.b[0], d.b[1], d.id)) dot(d.b[0], d.b[1], d.id);
     for (const sg of segs) if (!sg.pending) paintSeg(sg);
     dirty = true;
+    rebuild(performance.now());
   }
 
-  let dims = { w: 0, h: 0, dpr: 1 };
-  const ro = new ResizeObserver(() => { dims = fitCanvas(cv, wrap, W / H); });
+  let dims = { w: 0, h: 0, k: 1 };
+  const quality = new Quality(() => { dims = fitCanvas(cv, wrap, W / H, quality.scale, CW * 1.25); dirty = true; });
+  const ro = new ResizeObserver(() => { dims = fitCanvas(cv, wrap, W / H, quality.scale, CW * 1.25); });
+  const glowSpr = {};
+  function glowOf(c) {
+    if (glowSpr[c]) return glowSpr[c];
+    const n = S * 8, g = mk(n, n), x = g.getContext('2d');
+    const gr = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    gr.addColorStop(0, rgba(c, .6)); gr.addColorStop(1, rgba(c, 0));
+    x.fillStyle = gr; x.fillRect(0, 0, n, n);
+    return (glowSpr[c] = g);
+  }
   ro.observe(wrap);
 
   function renderSide() {
@@ -385,6 +459,7 @@ function client(api) {
         const a = path[path.length - 2], b = path[path.length - 1];
         const dd = DIRS.findIndex(([dx, dy]) => dx === b[0] - a[0] && dy === b[1] - a[1]);
         heads.set(id, { path, t: now, d: dd >= 0 ? dd : (heads.get(id) || {}).d || 0 });
+        if (id === myId && dd === pred.d) pred.d = -1;
       }
       for (const n of news) {
         const steps = paths.get(n.sg.id).length - 1;
@@ -428,12 +503,10 @@ function client(api) {
   }
 
   function cycle(cx, cy, ang, p, f, mine, now) {
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, S * (f[1] ? 4 : 2.8));
-    glow.addColorStop(0, rgba(p.color, .6)); glow.addColorStop(1, rgba(p.color, 0));
-    ctx.save();
+    const gr = S * (f[1] ? 4 : 2.8);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, S * (f[1] ? 4 : 2.8), 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+    ctx.drawImage(glowOf(p.color), cx - gr, cy - gr, gr * 2, gr * 2);
+    ctx.globalCompositeOperation = 'source-over';
     ctx.save();
     ctx.translate(cx, cy); ctx.rotate(ang);
     if (f[2]) ctx.globalAlpha = .35 + .3 * Math.sin(now / 60);
@@ -441,11 +514,9 @@ function client(api) {
       ctx.strokeStyle = rgba(PU_COL.b, .8); ctx.lineWidth = 1.5;
       for (let i = -1; i <= 1; i++) { const o = (now / 20 + i * 7) % 14; ctx.beginPath(); ctx.moveTo(-S * 1.4 - o, i * S * .5); ctx.lineTo(-S * 2.6 - o, i * S * .5); ctx.stroke(); }
     }
-    ctx.shadowColor = p.color; ctx.shadowBlur = 18;
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.moveTo(S * 1.05, 0); ctx.lineTo(S * .35, -S * .55); ctx.lineTo(-S * .8, -S * .5); ctx.lineTo(-S * .8, S * .5); ctx.lineTo(S * .35, S * .55); ctx.closePath(); ctx.fill();
-    ctx.shadowBlur = 0;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.moveTo(S * .9, 0); ctx.lineTo(S * .3, -S * .28); ctx.lineTo(-S * .45, -S * .22); ctx.lineTo(-S * .45, S * .22); ctx.lineTo(S * .3, S * .28); ctx.closePath(); ctx.fill();
     if (f[2]) { ctx.setLineDash([3, 3]); ctx.strokeStyle = PU_COL.g; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, S * 1.4, 0, Math.PI * 2); ctx.stroke(); }
@@ -462,6 +533,7 @@ function client(api) {
   let raf, emitT = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
+    quality.tick(now);
     const dt = dtOf(now);
     if (!dims.w) return;
     if (pending.length) {
@@ -472,37 +544,15 @@ function client(api) {
       }
       pending = keep;
     }
-    if (dirty && now - glowAt > 50) {
-      gA.clearRect(0, 0, glowA.width, glowA.height);
-      gA.filter = 'blur(4px)'; gA.drawImage(layer, 0, 0, glowA.width, glowA.height); gA.filter = 'none';
-      gB.clearRect(0, 0, glowB.width, glowB.height);
-      gB.filter = 'blur(6px)'; gB.drawImage(layer, 0, 0, glowB.width, glowB.height); gB.filter = 'none';
-      dirty = false; glowAt = now;
-    }
+    if (dirty && now - glowAt > (quality.low ? 400 : 220)) rebuild(now);
     parts.update(dt);
     flashA *= Math.exp(-5 * dt);
     const [ox, oy] = shake.offset(dt);
-    const sc = (dims.w * dims.dpr) / CW;
+    const sc = cv.width / CW;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#030209'; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (ox || oy) { ctx.fillStyle = '#030209'; ctx.fillRect(0, 0, cv.width, cv.height); }
     ctx.setTransform(sc, 0, 0, sc, ox * sc, oy * sc);
-    ctx.drawImage(bg, 0, 0);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = .9; ctx.drawImage(glowA, 0, 0, CW, CH);
-    ctx.globalAlpha = .8; ctx.drawImage(glowB, 0, 0, CW, CH);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(layer, 0, 0);
-
-    ctx.save();
-    ctx.shadowColor = '#00f0ff'; ctx.shadowBlur = 18; ctx.strokeStyle = 'rgba(0,240,255,.8)'; ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, CW - 4, CH - 4);
-    ctx.shadowColor = '#ff2bd6'; ctx.strokeStyle = '#ff2bd6'; ctx.lineWidth = 5;
-    const L = 34;
-    for (const [x, y, sx, sy] of [[3, 3, 1, 1], [CW - 3, 3, -1, 1], [3, CH - 3, 1, -1], [CW - 3, CH - 3, -1, -1]]) {
-      ctx.beginPath(); ctx.moveTo(x, y + sy * L); ctx.lineTo(x, y); ctx.lineTo(x + sx * L, y); ctx.stroke();
-    }
-    ctx.restore();
+    ctx.drawImage(comp, 0, 0);
 
     for (const p of pu) drawPU(ctx, p[2], ...cc(p[0], p[1]), S * 1.05, now, puBorn.get(p.join(',')) || 0);
 
@@ -518,7 +568,9 @@ function client(api) {
       if (emit && !counting && !f[2]) {
         for (let i = 0; i < (f[1] ? 3 : 1); i++) parts.p.length < parts.max && parts.p.push({ x: cx - dx * S * .8, y: cy - dy * S * .8, vx: -dx * 60 + (Math.random() - .5) * 60, vy: -dy * 60 + (Math.random() - .5) * 60, life: .45, t: .45, color: f[1] ? PU_COL.b : p.color, size: 2 + Math.random() * 2 });
       }
-      cycle(cx, cy, Math.atan2(dy, dx), p, f, id === myId, now);
+      let ang = Math.atan2(dy, dx);
+      if (id === myId && pred.d >= 0 && now - pred.t < 300 && pred.d !== h.d && (pred.d + 2) % 4 !== h.d) ang = Math.atan2(DIRS[pred.d][1], DIRS[pred.d][0]);
+      cycle(cx, cy, ang, p, f, id === myId, now);
       if (counting) {
         arrow(cx, cy, h.d, p.color, (Math.sin(now / 160) + 1) / 2);
         const ty = h.d === 3 ? cy + S * 4.2 : cy - S * 4.2;
@@ -534,8 +586,8 @@ function client(api) {
       ctx.save();
       ctx.globalAlpha = 1 - k * k;
       ctx.font = `900 ${14 + 6 * (1 - k)}px Orbitron, sans-serif`; ctx.textAlign = 'center';
-      ctx.shadowColor = fl.color; ctx.shadowBlur = 14; ctx.fillStyle = '#fff';
-      ctx.fillText(fl.text, cx, cy - S * 2.5 - k * 30);
+      ctx.fillStyle = fl.color; ctx.fillText(fl.text, cx + 1, cy - S * 2.5 - k * 30 + 2);
+      ctx.fillStyle = '#fff'; ctx.fillText(fl.text, cx, cy - S * 2.5 - k * 30);
       ctx.restore();
     }
 
@@ -544,9 +596,11 @@ function client(api) {
       const k = (now - w.t) / 600, e = 1 - Math.pow(1 - k, 3);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = w.c; ctx.shadowColor = w.c; ctx.shadowBlur = 20;
-      ctx.globalAlpha = 1 - k; ctx.lineWidth = w.w * (1 - k) + 1;
+      ctx.strokeStyle = w.c;
+      ctx.globalAlpha = (1 - k) * .35; ctx.lineWidth = (w.w * (1 - k) + 1) * 3;
       ctx.beginPath(); ctx.arc(w.x, w.y, w.r * (.2 + e), 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1 - k; ctx.lineWidth = w.w * (1 - k) + 1;
+      ctx.stroke();
       if (k < .25) {
         const fg = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, w.r * .8);
         fg.addColorStop(0, rgba('#ffffff', .8 * (1 - k * 4))); fg.addColorStop(1, rgba(w.c, 0));
@@ -564,13 +618,15 @@ function client(api) {
   }
   raf = requestAnimationFrame(frame);
 
+  const pred = { d: -1, t: 0 };
+  function turn(d) { pred.d = d; pred.t = performance.now(); api.send({ dir: d }); }
   const KEYS = { ArrowRight: 0, KeyD: 0, ArrowDown: 1, KeyS: 1, ArrowLeft: 2, KeyA: 2, ArrowUp: 3, KeyW: 3 };
   const onKey = e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     const d = KEYS[e.code];
     if (d === undefined) return;
     e.preventDefault();
-    if (!e.repeat) api.send({ dir: d });
+    if (!e.repeat) turn(d);
   };
   window.addEventListener('keydown', onKey);
 
@@ -581,7 +637,7 @@ function client(api) {
     e.preventDefault();
     const t = e.touches[0], dx = t.clientX - t0[0], dy = t.clientY - t0[1];
     if (Math.hypot(dx, dy) < 24) return;
-    api.send({ dir: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3) });
+    turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3));
     t0 = [t.clientX, t.clientY];
   };
   cv.addEventListener('touchstart', ts, { passive: true });

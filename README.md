@@ -33,8 +33,20 @@ L'hôte fait tourner la simulation : prendre comme hôte le PC le plus stable. S
 
 Contrôles : flèches ou ZQSD (AZERTY reconnu). Bumper : Espace = dash. Mobile : swipe (Neon), joystick à gauche + tap à droite (Bumper).
 
+Compteur FPS / ping / qualité : touche F3 (ou `?debug` dans l'URL).
+
 Son : bouton en haut ou touche M. Le ping de chaque joueur s'affiche dans le lobby (vert < 60 ms, jaune < 150 ms, rouge au-delà).
 Faux Mot : le mot est masqué par défaut, clic pour l'afficher. L'onglet clignote quand c'est ton tour.
+
+## Performances
+
+Rendu pensé pour les PC sans accélération GPU du canvas : fonds, plateforme, palets et bonus pré-calculés en sprites, halo de Neon recalculé au plus toutes les 220 ms, aucun flou par image. Qualité adaptative : si une image dépasse ~21 ms, la résolution interne baisse (jusqu'à 50 %) puis remonte quand ça va mieux. Mesuré sur un PC sans GPU : Neon 71 → 4,5 ms par image, Bumper 77 → 10 ms.
+
+Bumper envoie 60 états/s, interpolation adaptative selon la gigue réseau, et ton propre palet est affiché sans délai d'interpolation. Neon affiche ton virage dès l'appui.
+
+## Faux Mot : banque de mots
+
+54 953 paires (71 catégories, 2 829 mots : deux mots de la même catégorie, proches mais différents). L'hôte les tire dans un ordre aléatoire mémorisé dans le navigateur : aucune paire ne revient avant que la banque entière soit passée. Les paires perso du lobby passent en priorité.
 
 ## Réseau / WARP
 
