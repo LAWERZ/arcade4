@@ -590,7 +590,7 @@ function client(api) {
 }
 
 export default {
-  id: 'bumper', name: 'Bumper Arena', min: 1, max: 4,
+  id: 'bumper', name: 'Bumper Arena', min: 1, max: 8,
   desc: 'Auto-tamponneuses sur une arène qui rétrécit. Dash pour éjecter les autres dans le vide.',
   controls: 'Flèches ou ZQSD + Espace pour dash. Mobile : joystick gauche, tap droite.',
   server, client,

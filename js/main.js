@@ -4,7 +4,7 @@ import { thumb } from './thumbs.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './sfx.js';
 import neon from './games/neon.js';
 import bumper from './games/bumper.js';
-import fauxmot, { BANK_SIZE, bankRemaining } from './games/fauxmot.js';
+import fauxmot, { THEME_LIST, validThemes, bankCount, bankRemaining } from './games/fauxmot.js';
 
 const GAMES = [neon, bumper, fauxmot];
 const $ = id => document.getElementById(id);
@@ -162,8 +162,32 @@ function stopGame() {
   document.title = 'Arcade4';
 }
 
+const THEME_KEY = 'arcade4-fm-themes';
+let fmThemes = [];
+try { fmThemes = validThemes(JSON.parse(localStorage.getItem(THEME_KEY) || '[]')); } catch {}
+function saveThemes() { try { localStorage.setItem(THEME_KEY, JSON.stringify(fmThemes)); } catch {} }
+
+function renderThemes() {
+  $('themes').replaceChildren(...THEME_LIST.map(t => {
+    const on = fmThemes.includes(t.id);
+    return el('button', {
+      type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', title: `${t.count} paires`,
+      onclick: () => {
+        fmThemes = on ? fmThemes.filter(x => x !== t.id) : validThemes([...fmThemes, t.id]);
+        saveThemes(); sfx.blip(); renderThemes(); renderBank();
+      },
+    }, el('span', { text: t.name }), el('small', { text: String(t.count) }));
+  }));
+}
+
+function renderBank() {
+  const n = bankCount(fmThemes), left = bankRemaining(fmThemes);
+  const scope = fmThemes.length ? `${fmThemes.length} thème${fmThemes.length > 1 ? 's' : ''}` : 'Aucun thème coché : tous les thèmes';
+  $('bank-info').textContent = `${scope} · ${n.toLocaleString('fr-FR')} paires, ${left.toLocaleString('fr-FR')} jamais jouées sur cet appareil.`;
+}
+
 function readOpts() {
-  return { pairs: $('pairs').value.slice(0, 8000), only: $('pairs-only').checked };
+  return { pairs: $('pairs').value.slice(0, 8000), only: $('pairs-only').checked, themes: validThemes(fmThemes) };
 }
 
 function startGame() {
@@ -293,7 +317,7 @@ function renderLobby() {
      el('p', { text: g.desc }),
      g.id === lobby.game ? el('p', { class: 'ctrl', text: g.controls }) : null))));
   $('opts').classList.toggle('hidden', !(room.isHost && lobby.game === 'fauxmot'));
-  if (room.isHost && lobby.game === 'fauxmot') $('bank-info').textContent = `Banque : ${BANK_SIZE.toLocaleString('fr-FR')} paires de mots, ${bankRemaining().toLocaleString('fr-FR')} jamais jouées sur cet appareil. Aucune ne revient avant d'avoir épuisé la banque.`;
+  if (room.isHost && lobby.game === 'fauxmot') { if (!$('themes').childElementCount) renderThemes(); renderBank(); }
   $('btn-start').classList.toggle('hidden', !room.isHost);
   $('wait').classList.toggle('hidden', room.isHost);
   const g = GAMES.find(x => x.id === lobby.game);
@@ -370,6 +394,8 @@ window.addEventListener('pointerdown', unlock, { once: true });
 window.addEventListener('keydown', unlock, { once: true });
 
 try { $('name').value = localStorage.getItem('arcade4-name') || ''; } catch {}
+$('themes-all').addEventListener('click', () => { fmThemes = THEME_LIST.map(t => t.id); saveThemes(); renderThemes(); renderBank(); });
+$('themes-none').addEventListener('click', () => { fmThemes = []; saveThemes(); renderThemes(); renderBank(); });
 const h = location.hash.slice(1).toUpperCase();
 if (CODE_RE.test(h)) { $('code').value = h; $('btn-join').classList.add('primary'); }
 window.addEventListener('beforeunload', () => { if (room) room.close(); });

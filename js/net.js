@@ -4,8 +4,8 @@ import { TURN_ENDPOINT } from './config.js';
 const PREFIX = 'arcade4-v1-';
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{5}$/;
-export const MAX_PLAYERS = 4;
-export const COLORS = ['#00f0ff', '#ff2bd6', '#ffe600', '#39ff14'];
+export const MAX_PLAYERS = 8;
+export const COLORS = ['#00f0ff', '#ff2bd6', '#ffe600', '#39ff14', '#ff8a1f', '#a46bff', '#ff3b3b', '#4d7cff'];
 
 const MAX_IN = 1024;
 const MAX_OUT = 64 * 1024;

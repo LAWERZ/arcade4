@@ -651,7 +651,7 @@ function client(api) {
 }
 
 export default {
-  id: 'neon', name: 'Neon Lines', min: 1, max: 4,
+  id: 'neon', name: 'Neon Lines', min: 1, max: 8,
   desc: 'Motos lumineuses. Évite les traînées, dernier survivant marque. Bonus boost / fantôme / bombe.',
   controls: 'Flèches ou ZQSD. Mobile : swipe.',
   server, client,

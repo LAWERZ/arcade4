@@ -1,6 +1,6 @@
 import { el, scoreboard, shuffle, randInt, avatar, celebrate } from '../ui.js';
 import { cleanText } from '../net.js';
-import { CATS } from '../words.js';
+import { THEMES } from '../words.js';
 import { loop } from '../loop.js';
 import { sfx } from '../sfx.js';
 
@@ -10,19 +10,33 @@ export function norm(s) {
   return String(s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]/g, '');
 }
 
-const OFFS = [];
-let BANK_N = 0;
-for (const c of CATS) { OFFS.push(BANK_N); BANK_N += c.length * (c.length - 1) / 2; }
-export const BANK_SIZE = BANK_N;
-
-function pairAt(idx) {
-  let lo = 0, hi = CATS.length - 1;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (OFFS[m] <= idx) lo = m; else hi = m - 1; }
-  const c = CATS[lo], n = c.length;
-  let k = idx - OFFS[lo], i = 0;
-  while (k >= n - 1 - i) { k -= n - 1 - i; i++; }
-  return [c[i], c[i + 1 + k]];
+function buildTheme(t) {
+  const seen = new Set(), pairs = [];
+  for (const g of t.groups) {
+    const w = g.split('|');
+    for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) {
+      const a = norm(w[i]), b = norm(w[j]);
+      if (!a || !b || a === b) continue;
+      const k = a < b ? a + '/' + b : b + '/' + a;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      pairs.push([w[i], w[j]]);
+    }
+  }
+  return { id: t.id, name: t.name, pairs };
 }
+const BANK = THEMES.map(buildTheme);
+const BY_ID = new Map(BANK.map(t => [t.id, t]));
+export const THEME_LIST = BANK.map(t => ({ id: t.id, name: t.name, count: t.pairs.length }));
+export const BANK_SIZE = BANK.reduce((n, t) => n + t.pairs.length, 0);
+
+export function validThemes(ids) {
+  if (!Array.isArray(ids)) return [];
+  const out = [];
+  for (const id of ids.slice(0, BANK.length)) if (typeof id === 'string' && BY_ID.has(id) && !out.includes(id)) out.push(id);
+  return out;
+}
+function pick(ids) { const v = validThemes(ids); return v.length ? v : BANK.map(t => t.id); }
 
 function mulberry32(a) {
   return () => {
@@ -33,36 +47,53 @@ function mulberry32(a) {
   };
 }
 
-const BANK_KEY = 'arcade4-fm-bank';
-let memBank = null, perm = null, permSeed = -1;
+const BANK_KEY = 'arcade4-fm-bank2';
+let memBank = {};
+const perms = new Map();
 function freshSeed() { const r = new Uint32Array(1); crypto.getRandomValues(r); return r[0]; }
-function loadBank() {
-  let st = memBank;
-  try { st = JSON.parse(localStorage.getItem(BANK_KEY) || 'null') || memBank; } catch {}
-  const ok = st && typeof st === 'object' && Number.isInteger(st.seed) && st.seed >= 0 && st.seed <= 0xffffffff
-    && Number.isInteger(st.pos) && st.pos >= 0 && st.pos < BANK_N && st.n === BANK_N;
-  return ok ? { seed: st.seed, pos: st.pos, n: BANK_N } : { seed: freshSeed(), pos: 0, n: BANK_N };
-}
-function saveBank(st) {
-  memBank = st;
-  try { localStorage.setItem(BANK_KEY, JSON.stringify(st)); } catch {}
-}
-export function bankNext() {
-  const st = loadBank();
-  if (!perm || permSeed !== st.seed) {
-    perm = new Uint32Array(BANK_N);
-    for (let i = 0; i < BANK_N; i++) perm[i] = i;
-    const rnd = mulberry32(st.seed);
-    for (let i = BANK_N - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
-    permSeed = st.seed;
+function loadAll() {
+  let raw = memBank;
+  try { const j = JSON.parse(localStorage.getItem(BANK_KEY) || 'null'); if (j && typeof j === 'object' && !Array.isArray(j)) raw = j; } catch {}
+  const out = {};
+  for (const t of BANK) {
+    const st = Object.prototype.hasOwnProperty.call(raw, t.id) ? raw[t.id] : null;
+    const n = t.pairs.length;
+    const ok = st && typeof st === 'object' && Number.isInteger(st.seed) && st.seed >= 0 && st.seed <= 0xffffffff
+      && Number.isInteger(st.pos) && st.pos >= 0 && st.pos < n && st.n === n;
+    out[t.id] = ok ? { seed: st.seed, pos: st.pos, n } : { seed: freshSeed(), pos: 0, n };
   }
-  const pair = pairAt(perm[st.pos]);
-  st.pos++;
-  if (st.pos >= BANK_N) { st.seed = freshSeed(); st.pos = 0; }
-  saveBank(st);
-  return pair;
+  return out;
 }
-export function bankRemaining() { return BANK_N - loadBank().pos; }
+function saveAll(all) {
+  memBank = all;
+  try { localStorage.setItem(BANK_KEY, JSON.stringify(all)); } catch {}
+}
+function permOf(t, seed) {
+  const c = perms.get(t.id);
+  if (c && c.seed === seed) return c.p;
+  const n = t.pairs.length, p = new Uint16Array(n);
+  for (let i = 0; i < n; i++) p[i] = i;
+  const rnd = mulberry32(seed);
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const x = p[i]; p[i] = p[j]; p[j] = x; }
+  perms.set(t.id, { seed, p });
+  return p;
+}
+function rand01() { const r = new Uint32Array(1); crypto.getRandomValues(r); return r[0] / 4294967296; }
+
+export function bankNext(ids) {
+  const all = loadAll(), sel = pick(ids);
+  const left = sel.map(id => all[id].n - all[id].pos);
+  let r = rand01() * left.reduce((a, b) => a + b, 0), k = 0;
+  while (k < sel.length - 1 && r >= left[k]) { r -= left[k]; k++; }
+  const t = BY_ID.get(sel[k]), st = all[t.id];
+  const pair = t.pairs[permOf(t, st.seed)[st.pos]];
+  st.pos++;
+  if (st.pos >= st.n) { st.seed = freshSeed(); st.pos = 0; }
+  saveAll(all);
+  return [pair[0], pair[1], t.name];
+}
+export function bankCount(ids) { return pick(ids).reduce((n, id) => n + BY_ID.get(id).pairs.length, 0); }
+export function bankRemaining(ids) { const all = loadAll(); return pick(ids).reduce((n, id) => n + all[id].n - all[id].pos, 0); }
 
 function parsePairs(txt) {
   const out = [];
@@ -81,15 +112,16 @@ function server(api, opts) {
   const scores = Object.fromEntries(all.map(p => [p.id, 0]));
   const custom = parsePairs(opts && opts.pairs);
   const only = !!(opts && opts.only && custom.length);
+  const themes = validThemes(opts && opts.themes);
   let bag = shuffle(custom.map((_, i) => i)), game = 0;
-  let order = [], imp = -1, civW = '', impW = '', ph, turn, round, clues, ready, votes, deadline, res;
+  let order = [], imp = -1, civW = '', impW = '', theme = '', ph, turn, round, clues, ready, votes, deadline, res;
   const gone = new Set();
 
   function nextPair() {
     if (!bag.length && only) bag = shuffle(custom.map((_, i) => i));
-    if (bag.length) { const p = custom[bag.pop()]; return [p[0], p[1]]; }
-    const [a, b] = bankNext();
-    return randInt(2) ? [a, b] : [b, a];
+    if (bag.length) { const p = custom[bag.pop()]; return [p[0], p[1], 'Paires perso']; }
+    const [a, b, tn] = bankNext(themes);
+    return randInt(2) ? [a, b, tn] : [b, a, tn];
   }
 
   function newRound() {
@@ -102,7 +134,7 @@ function server(api, opts) {
       const j = 1 + randInt(order.length - 1);
       [order[0], order[j]] = [order[j], order[0]];
     }
-    [civW, impW] = nextPair();
+    [civW, impW, theme] = nextPair();
     ph = 'reveal';
     deadline = Date.now() + T_REVEAL * 1000;
     for (const id of order) api.sendTo(id, { k: 'word', w: id === imp ? impW : civW });
@@ -111,7 +143,7 @@ function server(api, opts) {
 
   function cancel(why) {
     ph = 'result';
-    res = { win: 'cancel', why, imp, civ: civW, impw: impW, votes: [], guess: null };
+    res = { win: 'cancel', why, imp, civ: civW, impw: impW, theme, votes: [], guess: null };
     deadline = 0;
     push();
   }
@@ -154,7 +186,7 @@ function server(api, opts) {
     if (win === 'civ') { for (const id of order) if (id !== imp) scores[id]++; }
     else scores[imp] += 2;
     ph = 'result'; deadline = 0;
-    res = { win, imp, civ: civW, impw: impW, votes: [...votes], guess: g };
+    res = { win, imp, civ: civW, impw: impW, theme, votes: [...votes], guess: g };
     push();
   }
 
@@ -259,7 +291,7 @@ function client(api) {
       s.res = {
         win: ['imp', 'civ', 'steal', 'cancel'].includes(d.res.win) ? d.res.win : 'cancel',
         why: cleanText(d.res.why, 80), imp: Number.isInteger(d.res.imp) ? d.res.imp : -1,
-        civ: cleanText(d.res.civ, 24), impw: cleanText(d.res.impw, 24),
+        civ: cleanText(d.res.civ, 24), impw: cleanText(d.res.impw, 24), theme: cleanText(d.res.theme, 40),
         votes: Array.isArray(d.res.votes) ? d.res.votes.filter(v => Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1])) : [],
         guess: d.res.guess == null ? null : cleanText(d.res.guess, 24),
       };
@@ -426,6 +458,7 @@ function client(api) {
         resEl.append(el('div', { class: 'words' },
           el('div', { class: 'wcard civ' }, el('div', { class: 'h', text: 'Mot des civils' }), el('div', { class: 'w', text: r.civ })),
           el('div', { class: 'wcard imp' }, el('div', { class: 'h', text: "Mot de l'imposteur" }), el('div', { class: 'w', text: r.impw }))));
+        if (r.theme) resEl.append(el('p', { class: 'hint', text: `Thème : ${r.theme}` }));
         if (r.guess) resEl.append(el('p', { class: 'hint', text: `Proposition de l'imposteur : « ${r.guess} »` }));
       }
       box.append(resEl);
@@ -469,7 +502,7 @@ function client(api) {
 }
 
 export default {
-  id: 'fauxmot', name: 'Faux Mot', min: 3, max: 4,
+  id: 'fauxmot', name: 'Faux Mot', min: 3, max: 8,
   desc: "Bluff : tout le monde a le même mot sauf l'imposteur. Indices, vote, et chance de vol.",
   controls: 'Clavier ou tactile. Mieux en vocal (même pièce ou Discord).',
   server, client,

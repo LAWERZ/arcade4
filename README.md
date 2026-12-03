@@ -1,12 +1,12 @@
 # Arcade4
 
-3 jeux multi navigateur, 1 à 4 joueurs, sans serveur. Site statique + WebRTC pair-à-pair (PeerJS).
+3 jeux multi navigateur, 1 à 8 joueurs, sans serveur. Site statique + WebRTC pair-à-pair (PeerJS).
 
 | Jeu | Joueurs | Principe |
 |---|---|---|
-| Neon Lines | 1-4 | Motos lumineuses, dernier survivant marque. Bonus B (boost), G (fantôme), X (bombe). |
-| Bumper Arena | 1-4 | Auto-tamponneuses, arène qui rétrécit, dash pour éjecter. |
-| Faux Mot | 3-4 | Bluff : un imposteur a un mot différent. Indices, vote, chance de vol. Paires perso possibles. |
+| Neon Lines | 1-8 | Motos lumineuses, dernier survivant marque. Bonus B (boost), G (fantôme), X (bombe). |
+| Bumper Arena | 1-8 | Auto-tamponneuses, arène qui rétrécit, dash pour éjecter. |
+| Faux Mot | 3-8 | Bluff : un imposteur a un mot différent. Indices, vote, chance de vol. Thèmes au choix, paires perso possibles. |
 
 Premier à 5 pour Neon et Bumper.
 
@@ -46,7 +46,9 @@ Bumper envoie 60 états/s, interpolation adaptative selon la gigue réseau, et t
 
 ## Faux Mot : banque de mots
 
-54 953 paires (71 catégories, 2 829 mots : deux mots de la même catégorie, proches mais différents). L'hôte les tire dans un ordre aléatoire mémorisé dans le navigateur : aucune paire ne revient avant que la banque entière soit passée. Les paires perso du lobby passent en priorité.
+7 395 paires réparties en 39 thèmes (fruits, métiers, sports, pays, villes, plats, high-tech...). Chaque thème est découpé en petits groupes de mots très proches (citron / pamplemousse / clémentine, faucon / épervier / buse) : une paire ne mélange jamais deux groupes, donc les deux mots se ressemblent toujours.
+
+L'hôte coche les thèmes dans le lobby (aucun coché = tous). Le choix est mémorisé dans son navigateur. Les paires sont tirées sans remise par thème : aucune ne revient avant que le thème soit épuisé. Le thème de la manche s'affiche à la révélation. Les paires perso du lobby passent en priorité.
 
 ## Réseau / WARP
 

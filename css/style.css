@@ -160,6 +160,15 @@ main { flex: 1; display: flex; min-height: 0; }
 .game-card p { margin: 0; color: var(--dim); font-size: .92em; }
 .game-card .ctrl { color: var(--acc); margin-top: .35em; font-size: .85em; font-weight: 700; }
 #opts { margin-top: .8em; }
+.theme-head { display: flex; align-items: center; gap: .4em; }
+.theme-head .label { flex: 1; margin: 0; }
+.theme-head button { width: auto; }
+.themes { display: flex; flex-wrap: wrap; gap: .4em; margin: .5em 0 .9em; max-height: 220px; overflow-y: auto; padding: 2px; }
+button.chip { display: inline-flex; align-items: center; gap: .45em; padding: .4em .8em; border-radius: 999px; border: 0; cursor: pointer; font-family: inherit; font-weight: 700; font-size: .92em; letter-spacing: 0; text-transform: none; background: rgba(255, 255, 255, .03); box-shadow: 0 0 0 1px var(--line2) inset; color: var(--dim); transition: background .2s, box-shadow .2s, color .2s; }
+button.chip small { font-size: .78em; opacity: .6; }
+button.chip:hover { color: var(--fg); transform: none; background: rgba(255, 255, 255, .07); box-shadow: 0 0 0 1px rgba(0, 240, 255, .5) inset; }
+button.chip.on { color: var(--fg); background: rgba(0, 240, 255, .1); box-shadow: 0 0 0 1.5px var(--acc) inset, 0 0 14px rgba(0, 240, 255, .2); }
+button.chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .wait { display: flex; align-items: center; gap: .6em; justify-content: center; margin-top: 1em; }
 .dots { display: inline-flex; gap: 4px; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--acc); animation: dot 1.2s infinite ease-in-out; }
