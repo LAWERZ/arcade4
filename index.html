@@ -60,13 +60,22 @@
         <div class="label">Choix du jeu</div>
         <div id="games" class="games"></div>
         <div id="opts" class="hidden">
-          <div class="theme-head"><span class="label">Thèmes</span><button type="button" id="themes-all" class="ghost small">Tous</button><button type="button" id="themes-none" class="ghost small">Aucun</button></div>
-          <div id="themes" class="themes"></div>
-          <label>Paires perso, une par ligne : <code>mot civil / mot imposteur</code>
-            <textarea id="pairs" rows="4" maxlength="8000" spellcheck="false" placeholder="pizza / quiche"></textarea>
-          </label>
-          <label class="check"><input type="checkbox" id="pairs-only"> Seulement mes paires</label>
-          <p id="bank-info" class="hint"></p>
+          <div id="opts-fm">
+            <div class="theme-head"><span class="label">Thèmes</span><button type="button" id="themes-all" class="ghost small">Tous</button><button type="button" id="themes-none" class="ghost small">Aucun</button></div>
+            <div id="themes" class="themes"></div>
+            <label>Paires perso, une par ligne : <code>mot civil / mot imposteur</code>
+              <textarea id="pairs" rows="4" maxlength="8000" spellcheck="false" placeholder="pizza / quiche"></textarea>
+            </label>
+            <label class="check"><input type="checkbox" id="pairs-only"> Seulement mes paires</label>
+            <p id="bank-info" class="hint"></p>
+          </div>
+          <div id="opts-fc" class="hidden">
+            <label>Questions perso, une par ligne : <code>question civils | question imposteur</code>
+              <textarea id="qpairs" rows="4" maxlength="8000" spellcheck="false" placeholder="Sur 10, tu nages comment ? | Sur 10, tu cuisines comment ?"></textarea>
+            </label>
+            <label class="check"><input type="checkbox" id="qpairs-only"> Seulement mes questions</label>
+            <p id="qbank-info" class="hint"></p>
+          </div>
         </div>
         <button id="btn-start" class="big hidden">Lancer</button>
         <p id="wait" class="hint wait hidden"><span class="dots"><i></i><i></i><i></i></span> L'hôte choisit le jeu et lance la partie</p>

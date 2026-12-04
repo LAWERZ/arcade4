@@ -106,7 +106,28 @@ function fauxmot(ctx) {
   vignette(ctx);
 }
 
-const ART = { neon, bumper, fauxmot };
+function fauxchiffre(ctx) {
+  base(ctx, '#0a1a33', '#05030f');
+  const glow = ctx.createRadialGradient(W / 2, H, 10, W / 2, H, 420);
+  glow.addColorStop(0, 'rgba(0,240,255,.3)'); glow.addColorStop(1, 'rgba(0,240,255,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  const board = (x, y, rot, c, txt, ink) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+    ctx.shadowColor = c; ctx.shadowBlur = 24;
+    ctx.fillStyle = '#f4f6fb'; roundRect(ctx, -72, -54, 144, 108, 10); ctx.fill();
+    ctx.shadowBlur = 0; ctx.strokeStyle = c; ctx.lineWidth = 4; roundRect(ctx, -72, -54, 144, 108, 10); ctx.stroke();
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '900 54px Orbitron, sans-serif';
+    ctx.fillText(txt, 0, 4);
+    ctx.restore();
+  };
+  board(W / 2 - 175, 108, -.14, '#00f0ff', '6', '#1f5bff');
+  board(W / 2 + 175, 108, .14, '#00f0ff', '7', '#e23b3b');
+  board(W / 2, 96, 0, '#ff2bd6', '9.5', '#10142a');
+  vignette(ctx);
+}
+
+const ART = { neon, bumper, fauxmot, fauxchiffre };
 
 export function thumb(id) {
   const cv = document.createElement('canvas');

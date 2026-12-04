@@ -5,8 +5,9 @@ import { sfx, unlockAudio, isMuted, setMuted } from './sfx.js';
 import neon from './games/neon.js';
 import bumper from './games/bumper.js';
 import fauxmot, { THEME_LIST, validThemes, bankCount, bankRemaining } from './games/fauxmot.js';
+import fauxchiffre, { QBANK_SIZE, qbankRemaining } from './games/fauxchiffre.js';
 
-const GAMES = [neon, bumper, fauxmot];
+const GAMES = [neon, bumper, fauxmot, fauxchiffre];
 const $ = id => document.getElementById(id);
 
 let room = null;
@@ -187,7 +188,10 @@ function renderBank() {
 }
 
 function readOpts() {
-  return { pairs: $('pairs').value.slice(0, 8000), only: $('pairs-only').checked, themes: validThemes(fmThemes) };
+  return {
+    pairs: $('pairs').value.slice(0, 8000), only: $('pairs-only').checked, themes: validThemes(fmThemes),
+    qpairs: $('qpairs').value.slice(0, 8000), qonly: $('qpairs-only').checked,
+  };
 }
 
 function startGame() {
@@ -316,8 +320,12 @@ function renderLobby() {
      el('h3', {}, el('span', { text: g.name }), el('span', { class: 'tag', text: `${g.min}-${g.max} joueurs` })),
      el('p', { text: g.desc }),
      g.id === lobby.game ? el('p', { class: 'ctrl', text: g.controls }) : null))));
-  $('opts').classList.toggle('hidden', !(room.isHost && lobby.game === 'fauxmot'));
-  if (room.isHost && lobby.game === 'fauxmot') { if (!$('themes').childElementCount) renderThemes(); renderBank(); }
+  const fm = lobby.game === 'fauxmot', fc = lobby.game === 'fauxchiffre';
+  $('opts').classList.toggle('hidden', !(room.isHost && (fm || fc)));
+  $('opts-fm').classList.toggle('hidden', !fm);
+  $('opts-fc').classList.toggle('hidden', !fc);
+  if (room.isHost && fm) { if (!$('themes').childElementCount) renderThemes(); renderBank(); }
+  if (room.isHost && fc) $('qbank-info').textContent = `Banque : ${QBANK_SIZE} paires de questions, ${qbankRemaining()} jamais jouées sur cet appareil.`;
   $('btn-start').classList.toggle('hidden', !room.isHost);
   $('wait').classList.toggle('hidden', room.isHost);
   const g = GAMES.find(x => x.id === lobby.game);
